@@ -6,6 +6,13 @@
     <title>Insumos Pedagógicos · Supervisão</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <!-- Bibliotecas para exportação -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js">
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js">
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js">
+    </script>
     <style>
         * {
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -41,19 +48,6 @@
                 transform: translateY(0) scale(1);
             }
         }
-        .loading-shimmer {
-            background: linear-gradient(90deg, #f0f4f8 25%, #e2e8f0 50%, #f0f4f8 75%);
-            background-size: 200% 100%;
-            animation: shimmer 1.5s infinite;
-        }
-        @keyframes shimmer {
-            0% {
-                background-position: -200% 0;
-            }
-            100% {
-                background-position: 200% 0;
-            }
-        }
         ::-webkit-scrollbar {
             width: 6px;
             height: 6px;
@@ -69,26 +63,31 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
         }
-        .sync-status {
-            transition: all 0.3s ease;
-        }
-        .sync-status.syncing {
-            animation: pulse 1s ease-in-out infinite;
-        }
-        @keyframes pulse {
-            0%,
-            100% {
-                opacity: 1;
-            }
-            50% {
-                opacity: 0.5;
-            }
-        }
         .status-badge {
             transition: all 0.2s ease;
         }
         .status-badge:hover {
             transform: scale(1.05);
+        }
+        .export-btn {
+            transition: all 0.3s ease;
+        }
+        .export-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+        }
+        .dropdown-menu {
+            animation: dropDown 0.2s ease-out forwards;
+        }
+        @keyframes dropDown {
+            from {
+                opacity: 0;
+                transform: scale(0.95) translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
         }
     </style>
 </head>
@@ -150,6 +149,15 @@
             return labels[status] || labels.disponivel;
         }
 
+        function getStatusLabelText(status) {
+            const labels = {
+                disponivel: "Disponível",
+                baixo: "Baixo Estoque",
+                indisponivel: "Indisponível"
+            };
+            return labels[status] || status;
+        }
+
         function formatarData(dataISO) {
             if (!dataISO) return 'Nunca';
             try {
@@ -163,6 +171,16 @@
                 });
             } catch (e) {
                 return 'Data inválida';
+            }
+        }
+
+        function formatarDataSimples(dataISO) {
+            if (!dataISO) return '-';
+            try {
+                const data = new Date(dataISO);
+                return data.toLocaleDateString('pt-BR');
+            } catch (e) {
+                return '-';
             }
         }
 
@@ -220,6 +238,192 @@
         }
 
         // ============================================================
+        // FUNÇÕES DE EXPORTAÇÃO
+        // ============================================================
+        function exportarXLSX(items, categorias) {
+            try {
+                // Preparar dados para exportação
+                const dadosExportacao = items.map(item => ({
+                    'ID': item.id,
+                    'Nome do Material': item.nome,
+                    'Categoria': item.categoria,
+                    'Quantidade': item.quantidade,
+                    'Status': getStatusLabelText(item.status),
+                    'Data de Criação': formatarDataSimples(item.dataCriacao),
+                    'Última Modificação': formatarDataSimples(item.dataModificacao)
+                }));
+
+                // Criar workbook
+                const wb = XLSX.utils.book_new();
+
+                // Adicionar dados principais
+                const ws1 = XLSX.utils.json_to_sheet(dadosExportacao);
+
+                // Configurar largura das colunas
+                ws1['!cols'] = [
+                    { wch: 10 },
+                    { wch: 35 },
+                    { wch: 18 },
+                    { wch: 12 },
+                    { wch: 15 },
+                    { wch: 15 },
+                    { wch: 15 }
+                ];
+
+                XLSX.utils.book_append_sheet(wb, ws1, 'Insumos');
+
+                // Adicionar resumo
+                const resumo = [
+                    ['RELATÓRIO DE ESTOQUE - INSUMOS PEDAGÓGICOS'],
+                    [''],
+                    ['Data do Relatório:', new Date().toLocaleString('pt-BR')],
+                    ['Total de Itens:', items.length],
+                    ['Quantidade Total:', items.reduce((acc, i) => acc + i.quantidade, 0)],
+                    ['Itens Disponíveis:', items.filter(i => i.status === 'disponivel' && i.quantidade > 10).length],
+                    ['Itens em Baixo Estoque:', items.filter(i => i.status === 'baixo' || (i.quantidade <= 10 && i
+                        .quantidade > 0)).length],
+                    ['Itens Indisponíveis:', items.filter(i => i.status === 'indisponivel' || i.quantidade === 0).length],
+                    ['Categorias Ativas:', new Set(items.map(i => i.categoria)).size],
+                    [''],
+                    ['Categorias:', ...categorias]
+                ];
+
+                const ws2 = XLSX.utils.aoa_to_sheet(resumo);
+                ws2['!cols'] = [
+                    { wch: 30 },
+                    { wch: 20 }
+                ];
+                XLSX.utils.book_append_sheet(wb, ws2, 'Resumo');
+
+                // Gerar arquivo
+                const dataAtual = new Date().toISOString().slice(0, 10);
+                const nomeArquivo = `Relatorio_Insumos_${dataAtual}.xlsx`;
+                XLSX.writeFile(wb, nomeArquivo);
+
+                return true;
+            } catch (error) {
+                console.error('Erro ao exportar XLSX:', error);
+                throw error;
+            }
+        }
+
+        function exportarPDF(items, categorias) {
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF('p', 'mm', 'a4');
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const margin = 15;
+
+                // Cabeçalho
+                doc.setFontSize(18);
+                doc.setTextColor(30, 58, 138);
+                doc.text('RELATÓRIO DE ESTOQUE - INSUMOS PEDAGÓGICOS', margin, 20);
+
+                doc.setFontSize(10);
+                doc.setTextColor(100, 116, 139);
+                doc.text(`Gerado em: ${new Date().toLocaleString('pt-BR')}`, margin, 28);
+
+                // Linha separadora
+                doc.setDrawColor(200, 200, 200);
+                doc.line(margin, 32, pageWidth - margin, 32);
+
+                // Resumo
+                doc.setFontSize(11);
+                doc.setTextColor(30, 58, 138);
+                doc.text('RESUMO DO ESTOQUE', margin, 40);
+
+                doc.setFontSize(9);
+                doc.setTextColor(51, 65, 85);
+                const resumoDados = [
+                    ['Total de Itens:', items.length],
+                    ['Quantidade Total em Estoque:', items.reduce((acc, i) => acc + i.quantidade, 0)],
+                    ['Itens Disponíveis:', items.filter(i => i.status === 'disponivel' && i.quantidade > 10).length],
+                    ['Itens em Baixo Estoque:', items.filter(i => i.status === 'baixo' || (i.quantidade <= 10 && i
+                        .quantidade > 0)).length],
+                    ['Itens Indisponíveis:', items.filter(i => i.status === 'indisponivel' || i.quantidade === 0).length],
+                    ['Categorias Ativas:', new Set(items.map(i => i.categoria)).size]
+                ];
+
+                let yPos = 46;
+                resumoDados.forEach(([label, value]) => {
+                    doc.text(`${label}`, margin, yPos);
+                    doc.text(`${value}`, margin + 50, yPos);
+                    yPos += 6;
+                });
+
+                // Categorias
+                doc.setFontSize(9);
+                doc.setTextColor(30, 58, 138);
+                doc.text('Categorias Cadastradas:', margin, yPos + 4);
+                doc.setTextColor(51, 65, 85);
+                doc.text(categorias.join(', '), margin, yPos + 10);
+
+                // Tabela de itens
+                yPos += 20;
+
+                const tableHeaders = [
+                    ['#', 'Material', 'Categoria', 'Qtd', 'Status']
+                ];
+
+                const tableData = items.map((item, index) => [
+                    index + 1,
+                    item.nome.length > 30 ? item.nome.substring(0, 28) + '...' : item.nome,
+                    item.categoria,
+                    item.quantidade,
+                    getStatusLabelText(item.status)
+                ]);
+
+                doc.autoTable({
+                    head: tableHeaders,
+                    body: tableData,
+                    startY: yPos,
+                    margin: { left: margin, right: margin },
+                    styles: {
+                        fontSize: 8,
+                        cellPadding: 2,
+                        font: 'helvetica'
+                    },
+                    headStyles: {
+                        fillColor: [30, 58, 138],
+                        textColor: [255, 255, 255],
+                        fontSize: 8,
+                        fontStyle: 'bold'
+                    },
+                    alternateRowStyles: {
+                        fillColor: [248, 250, 252]
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 10 },
+                        1: { cellWidth: 70 },
+                        2: { cellWidth: 35 },
+                        3: { cellWidth: 15 },
+                        4: { cellWidth: 25 }
+                    }
+                });
+
+                // Rodapé
+                const finalY = doc.lastAutoTable.finalY + 10;
+                doc.setFontSize(8);
+                doc.setTextColor(148, 163, 184);
+                doc.text(
+                    `Relatório gerado pelo Sistema de Insumos Pedagógicos · Total de ${items.length} itens`,
+                    margin,
+                    finalY + 5
+                );
+
+                // Salvar
+                const dataAtual = new Date().toISOString().slice(0, 10);
+                const nomeArquivo = `Relatorio_Insumos_${dataAtual}.pdf`;
+                doc.save(nomeArquivo);
+
+                return true;
+            } catch (error) {
+                console.error('Erro ao exportar PDF:', error);
+                throw error;
+            }
+        }
+
+        // ============================================================
         // ICONS (SVG)
         // ============================================================
         const Icons = {
@@ -257,12 +461,20 @@
             `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 15l2 2 4-4"/></svg>`,
             CloudOff: () =>
             `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>`,
+            FileSpreadsheet: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>`,
+            FileText: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`,
+            Download: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>`,
+            ChevronDown: () =>
+            `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>`,
         };
 
         // ============================================================
         // REACT COMPONENT: App
         // ============================================================
-        const { useState, useEffect } = React;
+        const { useState, useEffect, useRef } = React;
 
         function App() {
             // ---- State ----
@@ -288,10 +500,15 @@
             const [filtroStatus, setFiltroStatus] = useState("");
             const [toastMessage, setToastMessage] = useState(null);
             const [hasError, setHasError] = useState(false);
+            const [showExportMenu, setShowExportMenu] = useState(false);
 
             // AI state
             const [aiLoading, setAiLoading] = useState(false);
             const [aiResult, setAiResult] = useState(null);
+
+            // Refs
+            const exportMenuRef = useRef(null);
+            const exportBtnRef = useRef(null);
 
             // ---- Load Data from JSONBin ----
             const carregarDados = async () => {
@@ -317,7 +534,6 @@
                 } catch (error) {
                     console.error('Erro ao carregar dados:', error);
                     setSyncStatus('error');
-                    // Fallback para localStorage
                     try {
                         const saved = localStorage.getItem("pedagogico_insumos");
                         if (saved) {
@@ -374,12 +590,45 @@
                 }
             };
 
+            // ---- Export Handlers ----
+            const handleExportXLSX = () => {
+                try {
+                    setShowExportMenu(false);
+                    exportarXLSX(items, categorias);
+                    showToast('Relatório XLSX exportado com sucesso!');
+                } catch (error) {
+                    showToast('Erro ao exportar XLSX: ' + error.message);
+                }
+            };
+
+            const handleExportPDF = () => {
+                try {
+                    setShowExportMenu(false);
+                    exportarPDF(items, categorias);
+                    showToast('Relatório PDF exportado com sucesso!');
+                } catch (error) {
+                    showToast('Erro ao exportar PDF: ' + error.message);
+                }
+            };
+
+            // ---- Click outside handler for export menu ----
+            useEffect(() => {
+                function handleClickOutside(event) {
+                    if (exportMenuRef.current && !exportMenuRef.current.contains(event.target) &&
+                        exportBtnRef.current && !exportBtnRef.current.contains(event.target)) {
+                        setShowExportMenu(false);
+                    }
+                }
+                document.addEventListener('mousedown', handleClickOutside);
+                return () => document.removeEventListener('mousedown', handleClickOutside);
+            }, []);
+
             // ---- Effect: Carregar dados ao iniciar ----
             useEffect(() => {
                 carregarDados();
             }, []);
 
-            // ---- Effect: Salvar quando items mudar (debounced) ----
+            // ---- Effect: Salvar quando items mudar ----
             useEffect(() => {
                 if (!isLoading && items.length > 0) {
                     const timeoutId = setTimeout(() => {
@@ -671,7 +920,49 @@
                                 "Painel de controle e organização pedagógica inteligente para escolas"
                             )
                         ),
-                        React.createElement("div", { className: "flex items-center gap-3" },
+                        React.createElement("div", { className: "flex items-center gap-3 flex-wrap" },
+                            // Export Button with Dropdown
+                            React.createElement("div", { className: "relative" },
+                                React.createElement("button", {
+                                    ref: exportBtnRef,
+                                    onClick: () => setShowExportMenu(!showExportMenu),
+                                    className: "bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow-md transition duration-150 flex items-center gap-2 export-btn"
+                                },
+                                    React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons
+                                            .Download() } }),
+                                    React.createElement("span", null, "Exportar"),
+                                    React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons
+                                            .ChevronDown() } })
+                                ),
+
+                                showExportMenu && React.createElement("div", {
+                                    ref: exportMenuRef,
+                                    className: "absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-1 dropdown-menu z-10"
+                                },
+                                    React.createElement("button", {
+                                        onClick: handleExportXLSX,
+                                        className: "w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 transition flex items-center gap-3"
+                                    },
+                                        React.createElement("span", { className: "text-emerald-600" },
+                                            React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons
+                                                    .FileSpreadsheet() } })
+                                        ),
+                                        "Exportar para Excel (.xlsx)"
+                                    ),
+                                    React.createElement("button", {
+                                        onClick: handleExportPDF,
+                                        className: "w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 transition flex items-center gap-3"
+                                    },
+                                        React.createElement("span", { className: "text-red-600" },
+                                            React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons
+                                                    .FileText() } })
+                                        ),
+                                        "Exportar para PDF (.pdf)"
+                                    )
+                                )
+                            ),
+
+                            // Sync Status
                             React.createElement("div", { className: "bg-white border border-slate-200 rounded-full py-2 px-4 flex items-center gap-2 shadow-sm text-xs text-slate-600" },
                                 React.createElement("span", {
                                     className: `w-2 h-2 rounded-full ${syncStatus === 'syncing' ? 'bg-amber-500 animate-pulse' : syncStatus === 'success' ? 'bg-emerald-500' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`
@@ -685,6 +976,7 @@
                                     `· ${formatarData(lastSync)}`
                                 )
                             ),
+
                             React.createElement("button", {
                                 onClick: handleForceSync,
                                 disabled: isSaving,
