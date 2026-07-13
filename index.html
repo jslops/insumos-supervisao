@@ -41,16 +41,17 @@
                 transform: translateY(0) scale(1);
             }
         }
-        .animate-pulse-slow {
-            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        .loading-shimmer {
+            background: linear-gradient(90deg, #f0f4f8 25%, #e2e8f0 50%, #f0f4f8 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
         }
-        @keyframes pulse {
-            0%,
-            100% {
-                opacity: 1;
+        @keyframes shimmer {
+            0% {
+                background-position: -200% 0;
             }
-            50% {
-                opacity: 0.5;
+            100% {
+                background-position: 200% 0;
             }
         }
         ::-webkit-scrollbar {
@@ -67,6 +68,21 @@
         }
         ::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
+        }
+        .sync-status {
+            transition: all 0.3s ease;
+        }
+        .sync-status.syncing {
+            animation: pulse 1s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
         }
         .status-badge {
             transition: all 0.2s ease;
@@ -86,6 +102,15 @@
     </script>
 
     <script>
+        // ============================================================
+        // CONFIGURAÇÃO JSONBIN - SUAS CREDENCIAIS
+        // ============================================================
+        const JSONBIN_CONFIG = {
+            API_KEY: '$2a$10$c6OV.xIo9wm0zWkAjTyen.yR3LjVEm2WcUacpsjWadcxKv5xKSCDW',
+            BIN_ID: '6a554bf5da38895dfe58cfee',
+            BASE_URL: 'https://api.jsonbin.io/v3/b'
+        };
+
         // ============================================================
         // TYPES & CONSTANTS
         // ============================================================
@@ -125,6 +150,75 @@
             return labels[status] || labels.disponivel;
         }
 
+        function formatarData(dataISO) {
+            if (!dataISO) return 'Nunca';
+            try {
+                const data = new Date(dataISO);
+                return data.toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            } catch (e) {
+                return 'Data inválida';
+            }
+        }
+
+        // ============================================================
+        // API JSONBIN
+        // ============================================================
+        async function salvarNoJSONBin(dados) {
+            try {
+                const response = await fetch(`${JSONBIN_CONFIG.BASE_URL}/${JSONBIN_CONFIG.BIN_ID}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Master-Key': JSONBIN_CONFIG.API_KEY,
+                        'X-Bin-Version': '1'
+                    },
+                    body: JSON.stringify(dados)
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.message || `Erro ${response.status}: ${response.statusText}`);
+                }
+
+                return await response.json();
+            } catch (error) {
+                console.error('Erro ao salvar no JSONBin:', error);
+                throw error;
+            }
+        }
+
+        async function carregarDoJSONBin() {
+            try {
+                const response = await fetch(`${JSONBIN_CONFIG.BASE_URL}/${JSONBIN_CONFIG.BIN_ID}/latest`, {
+                    method: 'GET',
+                    headers: {
+                        'X-Master-Key': JSONBIN_CONFIG.API_KEY
+                    }
+                });
+
+                if (!response.ok) {
+                    if (response.status === 404) {
+                        console.log('Bin não encontrado, criando novo...');
+                        return null;
+                    }
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.message || `Erro ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                return data.record;
+            } catch (error) {
+                console.error('Erro ao carregar do JSONBin:', error);
+                throw error;
+            }
+        }
+
         // ============================================================
         // ICONS (SVG)
         // ============================================================
@@ -157,6 +251,12 @@
             `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>`,
             Loader: () =>
             `<svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/></svg>`,
+            Cloud: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>`,
+            CloudDone: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 15l2 2 4-4"/></svg>`,
+            CloudOff: () =>
+            `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>`,
         };
 
         // ============================================================
@@ -166,27 +266,12 @@
 
         function App() {
             // ---- State ----
-            const [items, setItems] = useState(() => {
-                try {
-                    const saved = localStorage.getItem("pedagogico_insumos");
-                    if (saved) {
-                        const parsed = JSON.parse(saved);
-                        return parsed.map(item => ({
-                            ...item,
-                            status: calcularStatusPorQuantidade(item.quantidade)
-                        }));
-                    }
-                } catch (e) { console.error("Error loading items:", e); }
-                return ITENS_INICIAIS;
-            });
-
-            const [categorias, setCategorias] = useState(() => {
-                try {
-                    const saved = localStorage.getItem("pedagogico_categorias");
-                    if (saved) return JSON.parse(saved);
-                } catch (e) { console.error("Error loading categories:", e); }
-                return CATEGORIAS_PADRAO;
-            });
+            const [items, setItems] = useState([]);
+            const [categorias, setCategorias] = useState(CATEGORIAS_PADRAO);
+            const [isLoading, setIsLoading] = useState(true);
+            const [isSaving, setIsSaving] = useState(false);
+            const [syncStatus, setSyncStatus] = useState('idle');
+            const [lastSync, setLastSync] = useState(null);
 
             // Form state
             const [editId, setEditId] = useState(null);
@@ -204,24 +289,107 @@
             const [toastMessage, setToastMessage] = useState(null);
             const [hasError, setHasError] = useState(false);
 
-            // AI state (simulated)
+            // AI state
             const [aiLoading, setAiLoading] = useState(false);
             const [aiResult, setAiResult] = useState(null);
 
-            // ---- Effects ----
-            useEffect(() => {
+            // ---- Load Data from JSONBin ----
+            const carregarDados = async () => {
+                setIsLoading(true);
                 try {
-                    localStorage.setItem("pedagogico_insumos", JSON.stringify(items));
-                } catch (e) { console.error("Error saving items:", e); }
-            }, [items]);
+                    const dados = await carregarDoJSONBin();
+                    if (dados && dados.insumos) {
+                        setItems(dados.insumos);
+                        if (dados.categorias) {
+                            setCategorias(dados.categorias);
+                        }
+                        if (dados.metadata && dados.metadata.ultimaAtualizacao) {
+                            setLastSync(dados.metadata.ultimaAtualizacao);
+                        }
+                        setSyncStatus('success');
+                        showToast('Dados carregados da nuvem!');
+                    } else {
+                        console.log('Usando dados iniciais...');
+                        setItems(ITENS_INICIAIS);
+                        setCategorias(CATEGORIAS_PADRAO);
+                        await salvarDados(ITENS_INICIAIS, CATEGORIAS_PADRAO);
+                    }
+                } catch (error) {
+                    console.error('Erro ao carregar dados:', error);
+                    setSyncStatus('error');
+                    // Fallback para localStorage
+                    try {
+                        const saved = localStorage.getItem("pedagogico_insumos");
+                        if (saved) {
+                            const parsed = JSON.parse(saved);
+                            setItems(parsed);
+                        } else {
+                            setItems(ITENS_INICIAIS);
+                        }
+                        const savedCats = localStorage.getItem("pedagogico_categorias");
+                        if (savedCats) {
+                            setCategorias(JSON.parse(savedCats));
+                        }
+                        showToast('Dados carregados do cache local (offline)');
+                    } catch (e) {
+                        setItems(ITENS_INICIAIS);
+                    }
+                } finally {
+                    setIsLoading(false);
+                }
+            };
 
-            useEffect(() => {
+            // ---- Save Data to JSONBin ----
+            const salvarDados = async (itensParaSalvar, categoriasParaSalvar) => {
+                setIsSaving(true);
+                setSyncStatus('syncing');
+
+                const dados = {
+                    insumos: itensParaSalvar,
+                    categorias: categoriasParaSalvar || categorias,
+                    metadata: {
+                        ultimaAtualizacao: new Date().toISOString(),
+                        totalItens: itensParaSalvar.length,
+                        versao: "1.0.0"
+                    }
+                };
+
                 try {
-                    localStorage.setItem("pedagogico_categorias", JSON.stringify(categorias));
-                } catch (e) { console.error("Error saving categories:", e); }
-            }, [categorias]);
+                    await salvarNoJSONBin(dados);
+                    setSyncStatus('success');
+                    const now = new Date().toISOString();
+                    setLastSync(now);
+                    localStorage.setItem("pedagogico_insumos", JSON.stringify(itensParaSalvar));
+                    localStorage.setItem("pedagogico_categorias", JSON.stringify(categoriasParaSalvar || categorias));
+                    localStorage.setItem("pedagogico_last_sync", now);
+                    showToast('Dados salvos na nuvem!');
+                } catch (error) {
+                    console.error('Erro ao salvar:', error);
+                    setSyncStatus('error');
+                    localStorage.setItem("pedagogico_insumos", JSON.stringify(itensParaSalvar));
+                    localStorage.setItem("pedagogico_categorias", JSON.stringify(categoriasParaSalvar || categorias));
+                    showToast('Erro ao salvar na nuvem, dados salvos localmente');
+                } finally {
+                    setIsSaving(false);
+                }
+            };
 
-            // Error boundary
+            // ---- Effect: Carregar dados ao iniciar ----
+            useEffect(() => {
+                carregarDados();
+            }, []);
+
+            // ---- Effect: Salvar quando items mudar (debounced) ----
+            useEffect(() => {
+                if (!isLoading && items.length > 0) {
+                    const timeoutId = setTimeout(() => {
+                        salvarDados(items, categorias);
+                    }, 1500);
+                    return () => clearTimeout(timeoutId);
+                }
+            }, [items, categorias]);
+
+            // ---- Error boundary ----
             useEffect(() => {
                 const handleError = (event) => {
                     console.error("Erro capturado:", event.error);
@@ -253,7 +421,8 @@
                     setItems(prev =>
                         prev.map(item =>
                             item.id === editId ? { ...item, nome: nome.trim(), categoria, quantidade,
-                                status: statusCalculado } : item
+                                    status: statusCalculado, dataModificacao: new Date().toISOString() } :
+                                item
                         )
                     );
                     showToast("Insumo atualizado com sucesso!");
@@ -265,6 +434,8 @@
                         categoria,
                         quantidade,
                         status: statusCalculado,
+                        dataCriacao: new Date().toISOString(),
+                        dataModificacao: new Date().toISOString()
                     };
                     setItems(prev => [newItem, ...prev]);
                     showToast("Insumo cadastrado com sucesso!");
@@ -303,8 +474,12 @@
                     prev.map(item => {
                         if (item.id === id) {
                             const newQty = Math.max(0, item.quantidade + delta);
-                            return { ...item, quantidade: newQty, status: calcularStatusPorQuantidade(
-                                newQty) };
+                            return {
+                                ...item,
+                                quantidade: newQty,
+                                status: calcularStatusPorQuantidade(newQty),
+                                dataModificacao: new Date().toISOString()
+                            };
                         }
                         return item;
                     })
@@ -320,6 +495,8 @@
                     categoria: catPreset,
                     quantidade: qtyPreset,
                     status: statusPreset,
+                    dataCriacao: new Date().toISOString(),
+                    dataModificacao: new Date().toISOString()
                 };
                 setItems(prev => [newItem, ...prev]);
                 showToast(`Adicionado atalho: ${nomePreset}`);
@@ -348,7 +525,13 @@
                 showToast("Filtros redefinidos!");
             }
 
-            // Simulated AI Analysis
+            function handleForceSync() {
+                if (items.length > 0) {
+                    salvarDados(items, categorias);
+                }
+            }
+
+            // ---- Simulated AI Analysis ----
             function handleRequestAIAnalysis() {
                 setAiLoading(true);
                 setAiResult(null);
@@ -417,15 +600,40 @@
                 return matchNome && matchCat && matchStatus;
             });
 
+            // ---- Loading State ----
+            if (isLoading) {
+                return (
+                    React.createElement("div", { className: "max-w-7xl mx-auto px-4 py-12" },
+                        React.createElement("div", { className: "bg-white rounded-[32px] p-12 text-center shadow-sm" },
+                            React.createElement("div", { className: "w-16 h-16 mx-auto mb-6 rounded-full bg-blue-100 flex items-center justify-center" },
+                                React.createElement("span", { className: "text-blue-600 text-3xl" }, "📦")
+                            ),
+                            React.createElement("h2", { className: "text-2xl font-bold text-slate-800 mb-2" },
+                                "Carregando seu estoque..."
+                            ),
+                            React.createElement("p", { className: "text-slate-500 text-sm" },
+                                "Conectando ao JSONBin.io..."
+                            ),
+                            React.createElement("div", { className: "mt-6 flex justify-center" },
+                                React.createElement("div", { className: "w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" })
+                            )
+                        )
+                    )
+                );
+            }
+
             // ---- Render Error State ----
             if (hasError) {
                 return (
                     React.createElement("div", { className: "max-w-7xl mx-auto px-4 py-12" },
                         React.createElement("div", { className: "bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center" },
                             React.createElement("div", { className: "w-12 h-12 text-rose-500 mx-auto mb-4" }, "⚠️"),
-                            React.createElement("h2", { className: "text-xl font-bold text-rose-700" }, "Ops! Algo deu errado"),
+                            React.createElement("h2", { className: "text-xl font-bold text-rose-700" },
+                                "Ops! Algo deu errado"
+                            ),
                             React.createElement("p", { className: "text-rose-600 mt-2" },
-                                "O sistema encontrou um erro ao renderizar."),
+                                "O sistema encontrou um erro ao renderizar."
+                            ),
                             React.createElement("button", {
                                 onClick: () => { setHasError(false);
                                     window.location.reload(); },
@@ -436,7 +644,7 @@
                 );
             }
 
-            // ---- Render ----
+            // ---- Main Render ----
             return (
                 React.createElement("div", { className: "max-w-7xl mx-auto px-4 py-8 md:py-12" },
                     // Toast
@@ -463,15 +671,34 @@
                                 "Painel de controle e organização pedagógica inteligente para escolas"
                             )
                         ),
-                        React.createElement("div", { className: "bg-white border border-slate-200 rounded-full py-2 px-6 flex items-center gap-2 shadow-sm font-semibold text-xs text-slate-700" },
-                            React.createElement("span", { className: "w-2 h-2 bg-emerald-500 rounded-full animate-pulse" }),
-                            "Supervisão Ativa"
+                        React.createElement("div", { className: "flex items-center gap-3" },
+                            React.createElement("div", { className: "bg-white border border-slate-200 rounded-full py-2 px-4 flex items-center gap-2 shadow-sm text-xs text-slate-600" },
+                                React.createElement("span", {
+                                    className: `w-2 h-2 rounded-full ${syncStatus === 'syncing' ? 'bg-amber-500 animate-pulse' : syncStatus === 'success' ? 'bg-emerald-500' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`
+                                }),
+                                React.createElement("span", null,
+                                    syncStatus === 'syncing' ? 'Salvando...' :
+                                    syncStatus === 'success' ? 'Sincronizado' :
+                                    syncStatus === 'error' ? 'Erro' : 'Offline'
+                                ),
+                                lastSync && React.createElement("span", { className: "text-slate-400 ml-1" },
+                                    `· ${formatarData(lastSync)}`
+                                )
+                            ),
+                            React.createElement("button", {
+                                onClick: handleForceSync,
+                                disabled: isSaving,
+                                className: "bg-blue-50 hover:bg-blue-100 text-blue-700 p-2 rounded-full transition disabled:opacity-50",
+                                title: "Forçar sincronização"
+                            },
+                                React.createElement("span", { dangerouslySetInnerHTML: { __html: isSaving ? Icons
+                                        .Loader() : Icons.CloudDone() } })
+                            )
                         )
                     ),
 
                     // Stats Cards
                     React.createElement("div", { className: "grid grid-cols-2 lg:grid-cols-5 gap-6 mb-8" },
-                        // Total Itens
                         React.createElement("div", { className: "bg-white p-6 rounded-[32px] border border-slate-200 shadow-sm hover:shadow-md transition-all duration-300" },
                             React.createElement("div", { className: "flex justify-between items-start" },
                                 React.createElement("span", { className: "text-xs font-bold uppercase tracking-widest text-slate-400" },
@@ -492,7 +719,6 @@
                             )
                         ),
 
-                        // Quantidade Total
                         React.createElement("div", { className: "bg-blue-600 p-6 rounded-[32px] shadow-md text-white hover:shadow-lg transition-all duration-300" },
                             React.createElement("div", { className: "flex justify-between items-start" },
                                 React.createElement("span", { className: "text-xs font-bold uppercase tracking-widest text-blue-200" },
@@ -516,7 +742,6 @@
                             )
                         ),
 
-                        // Disponiveis
                         React.createElement("div", { className: "bg-white p-6 rounded-[32px] border border-slate-200 shadow-sm hover:shadow-md transition-all duration-300" },
                             React.createElement("div", { className: "flex justify-between items-start" },
                                 React.createElement("span", { className: "text-xs font-bold uppercase tracking-widest text-slate-400" },
@@ -537,7 +762,6 @@
                             )
                         ),
 
-                        // Baixo Estoque
                         React.createElement("div", { className: "bg-amber-50 p-6 rounded-[32px] border border-amber-200 shadow-sm hover:shadow-md transition-all duration-300" },
                             React.createElement("div", { className: "flex justify-between items-start" },
                                 React.createElement("span", { className: "text-xs font-bold uppercase tracking-widest text-amber-800" },
@@ -558,7 +782,6 @@
                             )
                         ),
 
-                        // Categorias Ativas
                         React.createElement("div", { className: "bg-[#1E293B] p-6 rounded-[32px] shadow-md text-white hover:shadow-lg transition-all duration-300 col-span-2 lg:col-span-1" },
                             React.createElement("div", { className: "flex justify-between items-start" },
                                 React.createElement("span", { className: "text-xs font-bold uppercase tracking-widest text-slate-400" },
@@ -619,7 +842,6 @@
                             )
                         ),
 
-                        // AI Result
                         aiLoading && React.createElement("div", { className: "mt-6 p-6 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col items-center text-center py-10" },
                             React.createElement("div", { className: "w-10 h-10 animate-spin text-blue-600 mb-3" },
                                 React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons.Loader() } })
@@ -694,9 +916,9 @@
 
                     // Main Layout
                     React.createElement("div", { className: "grid grid-cols-1 lg:grid-cols-12 gap-8" },
-                        // Left Column: Form
+                        // Left Column
                         React.createElement("div", { className: "lg:col-span-4 space-y-6" },
-                            // Main Input Form
+                            // Main Form
                             React.createElement("div", { className: "bg-white rounded-[32px] border border-slate-200 p-8 shadow-sm" },
                                 React.createElement("h2", { className: "text-lg font-bold text-slate-800 mb-5 flex items-center gap-2" },
                                     React.createElement("span", { dangerouslySetInnerHTML: { __html: Icons
@@ -980,6 +1202,9 @@
                                                 React.createElement("td", { className: "px-5 py-3.5" },
                                                     React.createElement("span", { className: "font-semibold text-slate-800 block text-sm" },
                                                         item.nome
+                                                    ),
+                                                    item.dataModificacao && React.createElement("span", { className: "block text-[10px] text-slate-400 mt-0.5" },
+                                                        `Modificado: ${formatarData(item.dataModificacao)}`
                                                     )
                                                 ),
                                                 React.createElement("td", { className: "px-4 py-3.5 whitespace-nowrap" },
